@@ -549,8 +549,9 @@ where
     /// If a root is found and no reset operator is configured, the solver stops early. The internal
     /// state is moved to the root time, and the last column corresponds to the root time (which may
     /// not be in `t_eval`).
-    /// If a reset operator is configured, any `t_eval` values exactly at the root time receive the
-    /// reset state and the solve continues through the remaining evaluation times.
+    /// If a reset operator is configured, any `t_eval` values at or before the root time receive the
+    /// state before the reset. The solver then applies the reset and continues through the
+    /// remaining evaluation times.
     #[allow(clippy::type_complexity)]
     fn solve_dense(
         &mut self,
@@ -1609,6 +1610,26 @@ mod test {
                 15.0,
             );
         }
+    }
+
+    #[test]
+    fn test_solve_adjoint_integral_requires_integrate_out() {
+        let (problem, soln) = exponential_decay_problem_adjoint::<NalgebraMat<f64>>(true, false);
+        let mut s = problem.bdf::<NalgebraLU<f64>>().unwrap();
+        let final_time = soln.solution_points[soln.solution_points.len() - 1].t;
+        let (checkpointers, _y, _t, _stop_reason) =
+            s.solve_with_checkpointing(final_time, None).unwrap();
+        let adjoint_solver = problem
+            .bdf_solver_adjoint::<NalgebraLU<f64>, _>(checkpointers, Some(s), None)
+            .unwrap();
+        let err = match adjoint_solver.solve_adjoint_backwards_pass(&[], &[]) {
+            Ok(_) => panic!("expected an error for the integral adjoint without integrate_out"),
+            Err(err) => err,
+        };
+        assert!(
+            format!("{err}").contains("integrate_out"),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
